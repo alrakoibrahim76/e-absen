@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistem Absensi Pro + Excel</title>
+    
+    <!-- Fonts & Icons -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    
+    <!-- LIBRARY PENTING -->
+    <!-- 1. Scanner Kamera -->
+    <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+    <!-- 2. Generator QR Code -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <!-- 3. Export Excel (SheetJS) -->
+    <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
+
+    <style>
+        /* --- TEMA (Teal & Clean) --- */
+        :root {
+            --primary: #009688;
+            --dark: #00796B;
+            --light: #E0F2F1;
+            --bg: #f4f6f8;
+            --text: #263238;
+            --white: #ffffff;
+            --danger: #d32f2f;
+            --success: #2e7d32;
+            --sidebar-w: 250px;
+        }
+        
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Inter', sans-serif; }
+        body { background: var(--bg); color: var(--text); height: 100vh; display: flex; overflow: hidden; }
+
+        /* Sidebar */
+        .sidebar { width: var(--sidebar-w); background: var(--white); border-right: 1px solid #ddd; padding: 20px; display: flex; flex-direction: column; }
+        .brand { color: var(--primary); font-size: 1.3rem; font-weight: 700; margin-bottom: 30px; display: flex; align-items: center; gap: 10px; }
+        .menu-btn { width: 100%; padding: 12px; text-align: left; background: none; border: none; cursor: pointer; color: #555; border-radius: 8px; margin-bottom: 5px; font-weight: 500; display: flex; align-items: center; gap: 10px; transition: 0.3s; }
+        .menu-btn:hover, .menu-btn.active { background: var(--light); color: var(--primary); }
+
+        /* Main Content */
+        .main { flex: 1; padding: 30px; overflow-y: auto; }
+        .page { display: none; animation: fade 0.3s; }
+        .page.active { display: block; }
+        @keyframes fade { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+
+        /* Cards & UI */
+        .card { background: var(--white); padding: 25px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); margin-bottom: 20px; }
+        .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px; margin-bottom: 20px; }
+        .stat-box { background: var(--white); padding: 20px; border-radius: 10px; border-left: 5px solid var(--primary); box-shadow: 0 2px 8px rgba(0,0,0,0.05); }
+        .stat-box h3 { font-size: 2rem; margin-bottom: 5px; }
+
+        /* Tables */
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th { background: #f8f9fa; text-align: left; padding: 12px; color: #666; font-weight: 600; }
+        td { padding: 12px; border-bottom: 1px solid #eee; vertical-align: middle; }
+        .badge { padding: 4px 10px; border-radius: 20px; font-size: 0.8rem; font-weight: bold; }
+        .in { background: #e8f5e9; color: var(--success); }
+        .out { background: #ffebee; color: var(--danger); }
+
+        /* Buttons & Forms */
+        .btn { padding: 10px 15px; border: none; border-radius: 6px; cursor: pointer; font-weight: 600; display: inline-flex; align-items: center; gap: 5px; }
+        .btn-primary { background: var(--primary); color: white; }
+        .btn-success { background: var(--success); color: white; }
+        .btn-danger { background: var(--danger); color: white; }
+        input, select { width: 100%; padding: 10px; margin-bottom: 15px; border: 1px solid #ddd; border-radius: 6px; outline: none; }
+        
+        /* QR & Camera */
+        .scan-area { max-width: 600px; margin: 0 auto; text-align: center; }
+        #reader { width: 100%; height: 400px; background: #000; margin-bottom: 20px; border-radius: 10px; position: relative; overflow: hidden; display: none; }
+        #camera-status { padding: 20px; background: #eee; border-radius: 10px; margin-bottom: 20px; display: none; }
+        .qr-render { display: flex; justify-content: center; }
+        .qr-render img { width: 80px; height: 80px; border: 1px solid #eee; padding: 2px; }
+
+        /* Modal */
+        .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); justify-content: center; align-items: center; z-index: 999; }
+        .modal-box { background: white; padding: 30px; border-radius: 10px; width: 400px; }
+        
+        #toast { position: fixed; bottom: 20px; right: 20px; background: #333; color: white; padding: 12px 25px; border-radius: 8px; opacity: 0; transition: 0.3s; z-index: 1000; pointer-events: none; }
+        #toast.show { opacity: 1; transform: translateY(-10px); }
+    </style>
+</head>
+<body>
+
+    <!-- SIDEBAR -->
+    <nav class="sidebar">
+        <div class="brand"><i class="fas fa-qrcode"></i> QR Absensi</div>
+        <button class="menu-btn active" onclick="nav('page-scan')" id="nav-scan"><i class="fas fa-camera"></i> Absen (Publik)</button>
+        <button class="menu-btn" onclick="nav('page-dash')" id="nav-dash"><i class="fas fa-chart-pie"></i> Dashboard</button>
+        <button class="menu-btn" onclick="nav('page-emp')" id="nav-emp"><i class="fas fa-users"></i> Data Karyawan</button>
+        <button class="menu-btn" onclick="nav('page-log')" id="nav-log"><i class="fas fa-history"></i> Riwayat & Export</button>
+    </nav>
+
+    <!-- CONTENT -->
+    <main class="main">
+        
+        <!-- 1. SCAN (KAMERA) -->
+        <div id="page-scan" class="page active">
+            <div class="scan-area">
+                <div class="card">
+                    <h1 id="clock" style="font-size: 2.5rem;">00:00</h1>
+                    <p id="date" style="color: #777; margin-bottom: 20px;">-</p>
+
+                    <div id="camera-section">
+                        <div id="camera-status">Kamera belum aktif.</div>
+                        <div id="reader"></div> 
+                        <div style="display: flex; gap: 10px; justify-content: center; margin-bottom: 15px;">
+                            <button class="btn btn-primary" onclick="startCamera()"><i class="fas fa-video"></i> Buka Kamera</button>
+                            <button class="btn btn-danger" onclick="stopCamera()"><i class="fas fa-stop"></i> Stop</button>
+                        </div>
+                    </div>
+
+                    <div style="background: var(--light); padding: 15px; border-radius: 8px; display: inline-block;">
+                        <label style="margin-right: 20px; cursor: pointer; font-size: 1.1rem;">
+                            <input type="radio" name="status" value="Masuk" checked> <b style="color:var(--success)">MASUK</b>
+                        </label>
+                        <label style="cursor: pointer; font-size: 1.1rem;">
+                            <input type="radio" name="status" value="Pulang"> <b style="color:var(--danger)">PULANG</b>
+                        </label>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 2. DASHBOARD -->
+        <div id="page-dash" class="page">
+            <h2>Dashboard</h2>
+            <div class="stats">
+                <div class="stat-box"><h3 id="d-in">0</h3><p>Masuk Hari Ini</p></div>
+                <div class="stat-box"><h3 id="d-out">0</h3><p>Pulang Hari Ini</p></div>
+                <div class="stat-box"><h3 id="d-total">0</h3><p>Total Karyawan</p></div>
+            </div>
+            <div class="card">
+                <h3>Aktivitas Terkini</h3>
+                <table>
+                    <thead><tr><th>Jam</th><th>Nama</th><th>Status</th></tr></thead>
+                    <tbody id="tbl-dash"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- 3. KARYAWAN -->
+        <div id="page-emp" class="page">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
+                <h2>Data Karyawan</h2>
+                <button class="btn btn-primary" onclick="modalOpen()">+ Tambah</button>
+            </div>
+            <div class="card">
+                <table>
+                    <thead><tr><th>NIK</th><th>Nama</th><th>Jabatan</th><th>QR Code</th><th>Aksi</th></tr></thead>
+                    <tbody id="tbl-emp"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- 4. RIWAYAT & EXPORT EXCEL -->
+        <div id="page-log" class="page">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
+                <h2>Riwayat Absensi</h2>
+                <button class="btn btn-success" onclick="exportToExcel()">
+                    <i class="fas fa-file-excel"></i> Download Excel
+                </button>
+            </div>
+            <p style="color:#666; margin-bottom:10px; font-size:0.9rem;">
+                * Data tersimpan otomatis di browser ini (Permanen).<br>
+                * Untuk menyimpan ke Google Drive: Download Excel -> Upload manual ke folder Drive Anda.
+            </p>
+            <div class="card">
+                <input type="text" id="search" placeholder="Cari Nama..." onkeyup="renderLog()">
+                <table id="table-attendance">
+                    <thead><tr><th>Tanggal</th><th>Jam</th><th>NIK</th><th>Nama</th><th>Status</th><th>Aksi</th></tr></thead>
+                    <tbody id="tbl-log"></tbody>
+                </table>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- MODAL TAMBAH KARYAWAN -->
+    <div id="modal-emp" class="modal">
+        <div class="modal-box">
+            <h3>Tambah Karyawan</h3>
+            <form id="form-emp">
+                <label>NIK</label>
+                <input type="text" id="input-nik" required placeholder="Contoh: 101">
+                <label>Nama</label>
+                <input type="text" id="input-nama" required placeholder="Nama Lengkap">
+                <label>Jabatan</label>
+                <input type="text" id="input-jabatan" required>
+                <div style="text-align: right;">
+                    <button type="button" class="btn" onclick="modalClose()">Batal</button>
+                    <button type="submit" class="btn btn-primary">Simpan</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- NOTIFIKASI -->
+    <div id="toast">Notifikasi</div>
+
+    <script>
+        // --- 1. SISTEM PENYIMPANAN PERMANEN (LocalStorage) ---
+        // Data ini disimpan di dalam memori Browser Chrome/Edge Anda.
+        // Tidak akan hilang saat ditutup, kecuali Anda "Clear History/Cache".
+        
+        const dbEmp = () => JSON.parse(localStorage.getItem('abs_emp') || '[]');
+        const dbLog = () => JSON.parse(localStorage.getItem('abs_log') || '[]');
+        const saveEmp = (d) => localStorage.setItem('abs_emp', JSON.stringify(d));
+        const saveLog = (d) => localStorage.setItem('abs_log', JSON.stringify(d));
+
+        // --- 2. FITUR EXPORT KE EXCEL ---
+        function exportToExcel() {
+            const logs = dbLog();
+            if(logs.length === 0) { alert("Belum ada data absensi!"); return; }
+
+            // Persiapkan data untuk Excel
+            const dataToExport = logs.map(log => ({
+                "Tanggal": log.date,
+                "Jam": log.time,
+                "NIK": log.nik,
+                "Nama Karyawan": log.nama,
+                "Status": log.status
+            }));
+
+            // Buat Worksheet
+            const ws = XLSX.utils.json_to_sheet(dataToExport);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "Absensi");
+
+            // Nama File dengan Tanggal Hari Ini
+            const dateStr = new Date().toISOString().slice(0,10);
+            const fileName = `Laporan_Absensi_${dateStr}.xlsx`;
+
+            // Download File
+            XLSX.writeFile(wb, fileName);
+            showToast("File Excel berhasil diunduh!");
+        }
+
+        // --- 3. NAVIGASI & KAMERA ---
+        function nav(id) {
+            document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+            document.querySelectorAll('.menu-btn').forEach(b => b.classList.remove('active'));
+            document.getElementById(id).classList.add('active');
+            
+            if(id === 'page-scan') document.getElementById('nav-scan').classList.add('active');
+            if(id === 'page-dash') { document.getElementById('nav-dash').classList.add('active'); renderDash(); }
+            if(id === 'page-emp') { document.getElementById('nav-emp').classList.add('active'); renderEmp(); }
+            if(id === 'page-log') { document.getElementById('nav-log').classList.add('active'); renderLog(); }
+            
+            if(id !== 'page-scan') stopCamera();
+        }
+
+        let html5QrCode;
+        function startCamera() {
+            if (window.location.protocol === 'file:') {
+                alert("ERROR: Gunakan 'Live Server' agar kamera berfungsi!"); return;
+            }
+            document.getElementById('reader').style.display = "block";
+            document.getElementById('camera-status').style.display = "none";
+
+            html5QrCode = new Html5Qrcode("reader");
+            html5QrCode.start({ facingMode: "environment" }, { fps: 10, qrbox: { width: 250, height: 250 } }, 
+            (decodedText) => {
+                handleAbsensi(decodedText);
+                html5QrCode.pause(); 
+                setTimeout(() => html5QrCode.resume(), 2000);
+            }, 
+            (error) => {}).catch(err => {
+                document.getElementById('reader').style.display = "none";
+                document.getElementById('camera-status').style.display = "block";
+                document.getElementById('camera-status').innerText = "Gagal akses kamera: " + err;
+            });
+        }
+        function stopCamera() {
+            if (html5QrCode) {
+                html5QrCode.stop().then(() => {
+                    html5QrCode.clear();
+                    document.getElementById('reader').style.display = "none";
+                });
+            }
+        }
+
+        // --- 4. LOGIKA ABSENSI ---
+        function handleAbsensi(code) {
+            const empList = dbEmp();
+            const type = document.querySelector('input[name="status"]:checked').value;
+            const karyawan = empList.find(e => `${e.nik}-${e.nama}` === code);
+
+            if (karyawan) {
+                const logs = dbLog();
+                const now = new Date();
+                logs.unshift({
+                    id: Date.now(),
+                    date: now.toLocaleDateString('id-ID'),
+                    time: now.toLocaleTimeString('id-ID'),
+                    nama: karyawan.nama,
+                    nik: karyawan.nik,
+                    status: type
+                });
+                saveLog(logs);
+                showToast(`Sukses: ${karyawan.nama} (${type})`);
+            } else {
+                showToast(`QR Tidak Dikenali!`, true);
+            }
+        }
+
+        // --- 5. RENDER UI ---
+        // Render Dashboard
+        function renderDash() {
+            const logs = dbLog();
+            const emps = dbEmp();
+            const today = new Date().toLocaleDateString('id-ID');
+            const todayLogs = logs.filter(l => l.date === today);
+
+            document.getElementById('d-in').innerText = todayLogs.filter(l => l.status === 'Masuk').length;
+            document.getElementById('d-out').innerText = todayLogs.filter(l => l.status === 'Pulang').length;
+            document.getElementById('d-total').innerText = emps.length;
+
+            const tbody = document.getElementById('tbl-dash');
+            tbody.innerHTML = '';
+            todayLogs.slice(0, 5).forEach(l => {
+                tbody.innerHTML += `<tr><td>${l.time}</td><td>${l.nama}</td><td><span class="badge ${l.status === 'Masuk' ? 'in':'out'}">${l.status}</span></td></tr>`;
+            });
+        }
+
+        // Render Data Karyawan (QR Generator)
+        function renderEmp() {
+            const list = dbEmp();
+            const tbody = document.getElementById('tbl-emp');
+            tbody.innerHTML = '';
+            list.forEach((e, i) => {
+                const qrString = `${e.nik}-${e.nama}`;
+                const qrId = `qr-${i}`;
+                tbody.innerHTML += `<tr><td>${e.nik}</td><td>${e.nama}</td><td>${e.jabatan}</td><td><div id="${qrId}" class="qr-render"></div></td><td><button class="btn btn-danger" onclick="delEmp(${i})"><i class="fas fa-trash"></i></button></td></tr>`;
+                setTimeout(() => {
+                    const el = document.getElementById(qrId);
+                    el.innerHTML = "";
+                    new QRCode(el, { text: qrString, width: 64, height: 64 });
+                }, 50);
+            });
+        }
+
+        // Render Riwayat
+        function renderLog() {
+            const logs = dbLog();
+            const search = document.getElementById('search').value.toLowerCase();
+            const tbody = document.getElementById('tbl-log');
+            tbody.innerHTML = '';
+            logs.filter(l => l.nama.toLowerCase().includes(search)).forEach((l, i) => {
+                tbody.innerHTML += `<tr><td>${l.date}</td><td>${l.time}</td><td>${l.nik}</td><td>${l.nama}</td><td><span class="badge ${l.status === 'Masuk' ? 'in':'out'}">${l.status}</span></td><td><button class="btn btn-danger" onclick="delLog(${i})"><i class="fas fa-trash"></i></button></td></tr>`;
+            });
+        }
+
+        // --- 6. FUNGSI CRUD & UTILS ---
+        document.getElementById('form-emp').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const nik = document.getElementById('input-nik').value;
+            const nama = document.getElementById('input-nama').value.replace(/\s+/g, '').toUpperCase();
+            const jabatan = document.getElementById('input-jabatan').value;
+            const list = dbEmp();
+            list.push({ nik, nama, jabatan });
+            saveEmp(list);
+            modalClose(); renderEmp(); showToast("Karyawan Ditambahkan");
+        });
+
+        function delEmp(idx) { if(confirm("Hapus?")) { const l = dbEmp(); l.splice(idx, 1); saveEmp(l); renderEmp(); } }
+        function delLog(idx) { if(confirm("Hapus?")) { const l = dbLog(); l.splice(idx, 1); saveLog(l); renderLog(); } }
+        function modalOpen() { document.getElementById('modal-emp').style.display = 'flex'; }
+        function modalClose() { document.getElementById('modal-emp').style.display = 'none'; }
+        
+        function showToast(msg, err=false) {
+            const t = document.getElementById('toast');
+            t.innerText = msg;
+            t.style.background = err ? '#d32f2f' : '#333';
+            t.classList.add('show');
+            setTimeout(() => t.classList.remove('show'), 3000);
+        }
+
+        setInterval(() => {
+            const now = new Date();
+            document.getElementById('clock').innerText = now.toLocaleTimeString('id-ID', {hour:'2-digit', minute:'2-digit'});
+            document.getElementById('date').innerText = now.toLocaleDateString('id-ID', {weekday:'long', day:'numeric', month:'long', year:'numeric'});
+        }, 1000);
+
+        // Load awal data dummy jika kosong
+        if(dbEmp().length === 0) saveEmp([{nik:'1001', nama:'ADMIN', jabatan:'IT Support'}]);
+    </script>
+</body>
+</html>
